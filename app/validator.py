@@ -112,19 +112,25 @@ def check_data(days=90):
     ratio = (failed_sync / synced) if synced else 0.0
     add('kline_failure_ratio', ratio <= 0.2, f'{failed_sync}/{synced} 只失败')
 
-    # ★ 覆盖窗口必须取"已经开始采集的区间"，不能用固定的 90 天。
-    #   采集是渐进的（每轮只补十来天），固定窗口会让第一轮必然判失败、
-    #   于是永远不提交、网站永远停在初始状态——这是能静默毁掉整个项目的设计陷阱。
+    # ★ 闸门只查"最近一个完整回看窗口"，历史缺口交给待补队列逐轮消化。
+    #   采集是渐进的：plan_dates() 每轮只补 budget-len(recent) 天，缺口要跨轮才补齐。
+    #   若拿"最早一天→今天"整段当闸门，缺口没清完之前 check 永远不通过，于是永不
+    #   commit/push，网站静默停在旧版本（2026-11-23~12-03 连续 11 天缺口就是这样死的）。
+    #   历史缺口不是发布阻塞项：数据只增不减，先发布已核实的那部分才是对的。
+    from .config import get_fetch_config
     from .timeutil import today_cn
     earliest = db.scalar('SELECT MIN(date) FROM fetch_days_v2 WHERE source=?', (src,))
-    if not earliest:
-        coverage, span = {'missing_days': [], 'incomplete_days': []}, 0
-    else:
-        span = (today_cn() - date.fromisoformat(earliest)).days + 1
-        coverage = board.detect_gaps(max(1, min(days, span)))
+    span = (today_cn() - date.fromisoformat(earliest)).days + 1 if earliest else 0
+    lookback = max(1, int(get_fetch_config().get('lookback_days', 2)))
+    window = max(1, min(days, span, lookback)) if earliest else 0
+    coverage = board.detect_gaps(window) if window else {'missing_days': [], 'incomplete_days': []}
     gaps = len(coverage.get('missing_days', [])) + len(coverage.get('incomplete_days', []))
+    backlog_days = max(1, min(days, span)) if earliest else 0
+    backlog = board.detect_gaps(backlog_days) if backlog_days else {'missing_days': [], 'incomplete_days': []}
+    pending = len(backlog.get('missing_days', [])) + len(backlog.get('incomplete_days', []))
     add('recent_coverage', gaps == 0,
-        f'{gaps} 个待补日期（覆盖跨度 {span} 天，自 {earliest or "无"}）')
+        f'最近 {window} 天缺 {gaps} 天（已采集跨度 {span} 天，自 {earliest or "无"}；'
+        f'近 {backlog_days} 天仍有 {pending} 天待补，由待补队列逐轮消化）')
 
     failed = [c for c in checks if not c['ok']]
     return {'ok': not failed, 'checks': checks,

@@ -368,12 +368,13 @@ fetch:
   # ★ 2026-09-17 用户定：「以后增量就是最近三天就行」。
   #   历史由专用全量仓（baibiaowang/panda-board-full）负责，现仓只做最近 N 天的增量。
   #   机制：plan_dates() 返回 recent + todo[:budget-len(recent)]。
-  #   令 days_per_run == lookback_days → todo 切到 0 条 → 每轮只抓最近 lookback_days 天，
-  #   不再往前补历史（这正是"增量只扫最近三天"要的行为）。
+  #   ★ 2026-12-03 修正：days_per_run 必须 > lookback_days。原先两者都取 3，todo 恒为
+  #     0 条，一旦出现缺口就永远补不上（11-23~12-03 连续 11 天缺口无法自愈）。
+  #     现取 8 = 3 天常规回看 + 5 天补漏；每天 3 轮，一天可消化 15 天积压。
   #   ⚠️ 改这两个值要**成对改**：days_per_run < lookback_days 会直接抛
   #      ValueError('单轮预算不能小于回看天数')（见 app/window.py:20-21）。
   scan_days: 90
-  days_per_run: 3
+  days_per_run: 8
   lookback_days: 3
 network:
   timezone: Asia/Shanghai

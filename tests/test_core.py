@@ -170,6 +170,13 @@ class WindowBoardTests(DatabaseCase):
         self.assertIn('2026-09-09',days)
         self.assertEqual(days[:2],['2026-09-09','2026-09-10'])
 
+    def test_backfill_budget_beyond_lookback_fills_gap(self):
+        # budget > lookback 才可能补历史；等于 lookback 时 todo 恒为空，缺口永不自愈。
+        days = window.plan_dates('2026-09-10',3,'mock',90,8)
+        self.assertEqual(len(days),8)
+        self.assertEqual(days[:3],['2026-09-08','2026-09-09','2026-09-10'])
+        self.assertEqual(days[3],'2026-09-07')
+
     def test_confirmed_zero_is_not_missing_even_on_weekend(self):
         end = today_cn()
         start = end-timedelta(days=6)
